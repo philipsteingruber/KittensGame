@@ -1119,6 +1119,20 @@ SK.Tasks = class {
             }
         }
 
+        // Catnip positivity guard: prevent firing farmers below the count needed
+        // to keep catnip rate non-negative. Uses job.modifiers.catnip (base
+        // per-tick contribution per farmer) scaled by catnipRatio and fugit.
+        const floors = {};
+        const farmerJobRef = game.village.jobs.find(j => j.name === 'farmer');
+        if (farmerJobRef && farmerJobRef.value > 0) {
+            const catnipRes = game.resPool.get('catnip');
+            if (catnipRes.perTickCached > 0) {
+                const perFarmerRate = farmerJobRef.modifiers.catnip * (1 + game.getEffect('catnipRatio')) * fugit;
+                const nonFarmerCatnip = catnipRes.perTickCached - farmerJobRef.value * perFarmerRate;
+                floors.farmer = Math.ceil(Math.max(0, -nonFarmerCatnip / perFarmerRate));
+            }
+        }
+
         /**
          * As a general guideline, smartAssign should only "assign" kittens to
          * jobs, not remove them. However, we make some exceptions:
@@ -1164,7 +1178,9 @@ SK.Tasks = class {
         distribution.sort((a, b) => b.cpe - a.cpe);
         untilNeed: while (avails < totalNeed) {
             for (let i=0; i<distribution.length; i+=1) {
-                if (i+1 >= distribution.length || distribution[i].cpe > distribution[i+1].cpe) {
+                const atFloor = floors[distribution[i].name] !== undefined
+                    && distribution[i].count <= floors[distribution[i].name];
+                if (!atFloor && (i+1 >= distribution.length || distribution[i].cpe > distribution[i+1].cpe)) {
                     distribution[i].count -= 1;
                     distribution[i].cpe = distribution[i].count / distribution[i].expected;
                     totalNeed -= 1;
